@@ -1,0 +1,59 @@
+import struct
+from collections import defaultdict, deque
+from scapy.all import rdpcap, sniff, TCP, IP, Raw
+
+# Configuration
+MODBUS_PORT = 502
+ANOMALY_THRESHOLD = 5
+PADDING_RATIO_LIMIT = 0.90
+MIN_PADDED_SIZE = 32
+BUFFWARP_MAX_SIZE = 8
+
+# Protocol & Hardware Constants
+UMAS_FC = 0x5A
+UMAS_WRITE = 0x29
+MODBUS_WRITE_MULTI_REGS = 0x10
+
+# M221 Redundant Address Pins (bits 19-23 in 32-bit address space)
+# Maps aliased addresses (e.g., 0x0701e000, 0x0709e000, 0x0711e000) to the same base
+M221_RAP_MASK = 0x00F80000
+
+# State tracking per source IP
+anomaly_counts = defaultdict(int)
+last_write_info = {}  # {src_ip: (proto, raw_addr, norm_addr, write_size)}
+recent_addrs = defaultdict(lambda: deque(maxlen=2))  # Catches flag-interleaved BuffWarp
+reconstructed_code = defaultdict(bytearray)
+flagged_ips = set()
+allowed_ips = set()
+
+def extract_write_operation(payload):
+    """
+    Protocol Parser: Extracts (protocol_name, raw_address, write_size, write_data)
+    from either Schneider UMAS or standard Modbus TCP FC 0x10.
+    """
+    if len(payload) < 13:
+        return None
+
+    proto_id = struct.unpack(">H", payload[2:4])[0]
+    if proto_id != 0:
+        return None
+
+    func_code = payload[7]
+
+    # Parser 1: Schneider Electric UMAS Write (FC 0x5A, Sub-FC 0x29)
+    if func_code == UMAS_FC and len(payload) >= 16 and payload[9] == UMAS_WRITE:
+        addr_low = struct.unpack("<H", payload[10:12])[0]
+        addr_high = struct.unpack("<H", payload[12:14])[0]
+        full_addr = (addr_high << 16) | addr_low
+        write_size = struct.unpack("<H", payload[14:16])[0]
+        write_data = payload[16 : 16 + write_size]
+        return ("UMAS", full_addr, write_size, write_data)
+
+    # Parser 2: Standard Modbus TCP Write Multiple Registers (FC 0x10)
+    if func_code == MODBUS_WRITE_MULTI_REGS:
+        address = struct.unpack(">H", payload[8:10])[0]
+        write_size = payload[12]
+        write_data = payload[13 : 13 + write_size]
+        return ("Modbus-FC16", address, write_size, write_data)
+
+    return
