@@ -56,4 +56,106 @@ def extract_write_operation(payload):
         write_data = payload[13 : 13 + write_size]
         return ("Modbus-FC16", address, write_size, write_data)
 
-    return
+    return None
+
+def normalize_address(proto, raw_addr):
+    """Strips Redundant Address Pin (RAP) bits to expose aliased physical writes."""
+    if proto == "UMAS":
+        return raw_addr & ~M221_RAP_MASK
+    return raw_addr
+
+def analyze_packet(pkt):
+    if not (pkt.haslayer(IP) and pkt.haslayer(TCP) and pkt.haslayer(Raw)):
+        return
+    if pkt[TCP].dport != MODBUS_PORT:
+        return
+
+    src_ip = pkt[IP].src
+    if src_ip in allowed_ips:
+        return
+
+    parsed = extract_write_operation(bytes(pkt[Raw].load))
+    if not parsed:
+        return
+
+    proto, raw_addr, write_size, write_data = parsed
+    if len(write_data) == 0:
+        return
+
+    norm_addr = normalize_address(proto, raw_addr)
+    reasons = []
+    extract_chunk = None
+
+    # Check 1: Overlapping +1 Write & RAP Aliasing Evasion (DEFRAN / Charlie-RAP)
+    if src_ip in last_write_info:
+        prev_proto, prev_raw, prev_norm, prev_size = last_write_info[src_ip]
+        if proto == prev_proto and norm_addr == prev_norm + 1:
+            if raw_addr != prev_raw + 1:
+                reasons.append(
+                    f"[{proto}] RAP-aliased +1 write (raw 0x{raw_addr:08x} -> norm 0x{norm_addr:08x})"
+                )
+                extract_chunk = write_data[:1]
+            elif prev_size > 2:
+                reasons.append(
+                    f"[{proto}] Overlapping +1 write (0x{prev_norm:08x} -> 0x{norm_addr:08x})"
+                )
+                extract_chunk = write_data[:1] if proto == "UMAS" else write_data[:2]
+
+    # Check 2: Repeated Small Buffer Overwrite (BuffWarp)
+    # Uses a 2-packet window so it still catches BuffWarp when a 1-byte valid flag is interleaved
+    if write_size <= BUFFWARP_MAX_SIZE and norm_addr in recent_addrs[src_ip]:
+        reasons.append(f"[{proto}] Repeated small overwrite at 0x{norm_addr:08x} ({write_size}B - BuffWarp)")
+        extract_chunk = write_data
+
+    # Check 3: Heavy Noise Padding & 0x00ed Password-Reset Sweep
+    if write_size >= MIN_PADDED_SIZE:
+        zero_ratio = write_data.count(0x00) / len(write_data)
+        if zero_ratio >= PADDING_RATIO_LIMIT:
+            low_16 = norm_addr & 0xFFFF
+            if proto == "UMAS" and 0xD000 <= low_16 <= 0xE000:
+                reasons.append(f"[{proto}] Potential 0x00ed password-reset sweep at 0x{low_16:04x}")
+            else:
+                reasons.append(f"[{proto}] Heavy padding ({zero_ratio:.0%} zeros in {write_size}B)")
+                if extract_chunk is None:
+                    extract_chunk = write_data[:1] if proto == "UMAS" else write_data[:2]
+
+    # Update state
+    last_write_info[src_ip] = (proto, raw_addr, norm_addr, write_size)
+    recent_addrs[src_ip].append(norm_addr)
+
+    if reasons:
+        anomaly_counts[src_ip] += 1
+        if extract_chunk:
+            reconstructed_code[src_ip].extend(extract_chunk)
+        print(f"[!] Anomaly #{anomaly_counts[src_ip]} from {src_ip}: {', '.join(reasons)}")
+
+        if anomaly_counts[src_ip] >= ANOMALY_THRESHOLD and src_ip not in flagged_ips:
+            handle_threshold_breach(src_ip, proto)
+
+def handle_threshold_breach(src_ip, proto):
+    flagged_ips.add(src_ip)
+    extracted = bytes(reconstructed_code[src_ip])
+
+    print("\n" + "=" * 65)
+    print(f" STEALTHY INJECTION DETECTED ({proto}) from {src_ip}")
+    print(f"Flagged writes: {anomaly_counts[src_ip]}")
+    print(f"Reconstructed payload ({len(extracted)}B): {extracted.hex()}")
+    print("Traffic analysis PAUSED pending operator review.")
+    print("=" * 65)
+
+    while True:
+        choice = input(f"Action for {src_ip} — [a]llow / [b]lock? ").strip().lower()
+        if choice == "a":
+            allowed_ips.add(src_ip)
+            print(f"[+] {src_ip} allowed. Resuming...\n")
+            break
+        elif choice == "b":
+            print(f"[-] {src_ip} marked as BLOCKED (simulated drop).\n")
+            break
+        else:
+            print("    Please enter 'a' or 'b'.")
+
+if __name__ == "__main__":
+    packets = rdpcap("test_attack.pcap")
+    for pkt in packets:
+        analyze_packet(pkt)
