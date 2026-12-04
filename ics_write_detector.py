@@ -801,7 +801,7 @@ def run_live(detector, iface, port):
 
 def main():
     ap = argparse.ArgumentParser(description="Passive Modbus/TCP + UMAS stealthy-write detector (v2)")
-    src = ap.add_mutually_exclusive_group(required=True)
+    src = ap.add_mutually_exclusive_group()   # checked below so --list-profiles works alone
     src.add_argument("--pcap", help="pcap/pcapng file to analyse")
     src.add_argument("--live", action="store_true", help="capture live traffic")
     ap.add_argument("--iface", help="interface for --live")
@@ -830,8 +830,10 @@ def main():
             print(f"{p.name}: alias mask 0x{p.alias_mask:08x} on {list(p.alias_protocols)}, "
                   f"{len(p.regions)} region(s) - {p.description}")
         return
+    if not (args.pcap or args.live):
+        ap.error("one of --pcap or --live is required")
 
-    on_breach = args.on_breach or ("prompt" if args.live else "report")
+    on_breach =args.on_breach or ("prompt" if args.live else "report")
     log_file = open(args.log, "w", encoding="utf-8") if args.log else None
 
     detector = Detector(settings, profiles, targets, default_profile,
