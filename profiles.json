@@ -1,64 +1,13 @@
 {
-  "_comment": [
-    "Device-profile configuration for ics_write_detector.py.",
-    "Nothing device-specific lives in the Python code: alias (RAP) bits, watched memory regions",
-    "and detection thresholds are all read from this file. Hex values may be written as \"0x...\" strings.",
-    "targets maps a PLC IP address to a profile name; any PLC not listed uses default_profile.",
-    "The --profile command-line option forces one profile for every target (handy for pcap demos)."
-  ],
-
-  "default_profile": "generic-modbus",
-
-  "targets": {
-    "_example_192.168.1.50": "schneider-m221"
-  },
-
+  "default_profile": "schneider-m221",
   "settings": {
     "modbus_port": 502,
     "anomaly_threshold": 5,
-    "anomaly_window_seconds": 60,
-    "padding_ratio_limit": 0.90,
-    "min_padded_size": 32,
-    "buffwarp_max_size": 8,
-    "buffwarp_history": 2,
-    "buffwarp_time_window": 5.0,
-    "buffwarp_require_change": true,
-    "overlap_history": 3,
-    "max_segments_per_adu": 1,
-    "tcp_history_bytes": 4096,
-    "max_out_of_order_segments": 64,
-    "umas_write_subfunctions": ["0x29"]
+    "anomaly_window_seconds": 60.0
   },
-
   "profiles": {
-    "generic-modbus": {
-      "description": "Any standard Modbus/TCP device. No address aliasing, no watched regions.",
-      "address_width": 32,
-      "alias": { "bits": [], "examples": [], "protocols": ["UMAS"] },
-      "flag_alias_writes": false,
-      "regions": []
-    },
-
-    "openplc-runtime": {
-      "description": "OpenPLC Runtime (Docker) used in the CS 480 project. Modbus register numbers are not aliased. Add protected register ranges here once the PLC program's memory map is known.",
-      "address_width": 32,
-      "alias": { "bits": [], "examples": [], "protocols": ["UMAS"] },
-      "flag_alias_writes": false,
-      "regions": [
-        {
-          "_comment": "Example only (disabled by an empty protocols list). Holding registers 1024+ are %MW0+ in OpenPLC.",
-          "name": "OpenPLC %MW memory words (example)",
-          "kind": "protected",
-          "start": "0x0400",
-          "end": "0x07FF",
-          "mask": "0xFFFF",
-          "protocols": []
-        }
-      ]
-    },
-
     "schneider-m221": {
-      "description": "Schneider Electric Modicon M221 over UMAS. Address bits 19-23 are Redundant Address Pins (RAP): 0x0701e000, 0x0709e000 and 0x0711e000 all reach the same physical memory.",
+      "description": "Schneider Modicon M221 over UMAS; address bits 19-23 are ignored (RAP aliases)",
       "address_width": 32,
       "alias": {
         "bits": [19, 20, 21, 22, 23],
@@ -67,15 +16,23 @@
       },
       "flag_alias_writes": true,
       "regions": [
-        {
-          "name": "0x00ed password-reset area",
-          "kind": "password_reset",
-          "start": "0xD000",
-          "end": "0xE000",
-          "mask": "0xFFFF",
-          "protocols": ["UMAS"]
-        }
+        {"name": "password reset block", "kind": "password_reset",
+         "start": "0x0701f000", "end": "0x0701f0ff", "protocols": ["UMAS"]},
+        {"name": "firmware config", "kind": "protected",
+         "start": "0x07020000", "end": "0x070200ff", "protocols": ["UMAS"]}
       ]
+    },
+    "openplc": {
+      "description": "OpenPLC runtime, plain Modbus/TCP, no address aliasing",
+      "address_width": 16,
+      "alias": {},
+      "flag_alias_writes": false,
+      "regions": []
     }
+  },
+  "targets": {
+    "192.168.1.10": "schneider-m221",
+    "192.168.1.30": "openplc",
+    "_comment": "keys starting with _ are ignored; map each PLC IP to a profile"
   }
 }
