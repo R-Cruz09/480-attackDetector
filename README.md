@@ -1,223 +1,175 @@
-# ModbusGuard — Offline Modbus/TCP and M221 UMAS IDS
+# ModbusGuard — Quick Start and User Guide
 
-**Research-aligned classroom version — 11 December 2026**
+ModbusGuard is an **offline, passive intrusion detection and forensic analysis tool** for recorded Modbus/TCP traffic and selected Schneider M221 UMAS write operations. It analyzes a capture supplied by the user and produces reports. It **does not connect to a PLC, transmit commands, block traffic, or determine conclusively that an attack occurred**.
 
-ModbusGuard inspects recorded industrial network traffic, reconstructs Modbus/TCP requests, identifies certain unusual PLC write patterns, and exports the **observed** write data and supporting evidence. It runs offline and **never sends packets to a PLC**.
+**No PCAP files are included or required in the download.** You supply your own supported capture when running the program.
 
-> **Important:** This is a transparent, rule-based forensic tool, **not** a trained AI malware classifier, an automatic blocker, or a certified IEEE-compliant system. An alert is evidence for investigation, not proof of an attack. SHADE-style machine learning would additionally require labeled, independent training/testing data and verified PLC executable-memory parsing.
+## 1. What you need
 
-## 1. What to install or download
+- **Python 3.10 or newer** installed on macOS, Windows, or Linux.
+- This project folder, including **all eight `.py` files and `profiles.json`**.
+- Your own `.pcap` capture containing traffic relevant to Modbus/TCP. The built-in reader supports **classic Ethernet/IPv4/TCP PCAP** files.
+- Optional: Visual Studio Code to edit and run Python, and Wireshark to inspect source packets.
+- Optional: Scapy for its alternative capture reader, including some other formats such as PCAPNG: `python -m pip install scapy`.
 
-1. **Python 3.10 or newer** from <https://www.python.org/downloads/>. Python 3.11+ is a reasonable choice.
-2. **Visual Studio Code** from <https://code.visualstudio.com/> (optional; Terminal also works).
-3. **The entire project ZIP**, keeping the Python files and `profiles.json` together.
-4. **A PCAP to inspect**. The ZIP includes `sample_umas_capture.pcap` for your first run. Your professor's `Password_attack.pcap`, `Password_attack_v2.pcap`, `xor_attack1.pcap`, etc. must be copied into the folder separately.
-5. **Scapy (optional)** for the Scapy reader or pcapng. The built-in reader works without extra packages for classic Ethernet/IPv4/TCP `.pcap` files.
+The code does not need a trained AI model, proprietary database, or sample PCAP. It uses rule-based detection and simple statistical analysis, not a trained classifier.
 
-### Files required for a standard single-capture run
+## 2. What each included file does
 
-| File | Purpose |
+| File | What it does |
 | --- | --- |
-| `CS480_Project_Code.py` | Main command-line tool; runs analysis and produces reports. |
-| `ics_write_detector.py` | TCP sequence reassembly and behavioral IDS checks. |
-| `write_reassembler.py` | Validates Modbus writes and M221 UMAS 0x29; builds a sparse observed-memory view. |
-| `binary_analyzer.py` | Compares observed bytes, overwrites, bursts, and optional trusted baselines. |
-| `reporting.py` | Groups findings while preserving individual evidence. |
-| `offline_pcap.py` | Built-in PCAP reader (classic Ethernet IPv4/TCP only). |
-| `payload_features.py` | Shannon entropy and simple statistical features of decoded writes. No AI predictions. |
-| `frontier_reconstruction.py` | Lists newly exposed bytes at the edge of overlapping writes. |
-| `profiles.json` | Device settings; defaults deliberately avoid unverified RAP aliases/regions. |
+| `CS480_Project_Code.py` | **Main entry point**: runs the capture analysis and writes the reports. |
+| `ics_write_detector.py` | Reassembles TCP messages and checks protocol/write behavior, including overlapping writes. |
+| `write_reassembler.py` | Decodes supported PLC writes and reconstructs *observed* memory contents. |
+| `binary_analyzer.py` | Checks memory changes, repeated overwrites, bursts, and optionally a trusted baseline. |
+| `reporting.py` | Groups related findings and write episodes while retaining individual evidence. |
+| `offline_pcap.py` | Reads classic Ethernet/IPv4/TCP PCAP captures without extra Python packages. |
+| `payload_features.py` | Calculates statistical features and hashes of accepted write payloads; **not AI predictions**. |
+| `frontier_reconstruction.py` | Records new address-edge bytes observed during overlapping write sequences. |
+| `profiles.json` | Device profile and detection settings. The included generic profile avoids guessing protected PLC addresses. |
+| `README.md` | This setup and results guide. |
 
-**Additional tools:** `run_batch.py` handles multiple PCAPs; `evaluate_results.py` calculates *capture-level* metrics with separately validated labels; `acceptance_check.py` replays the known class samples; `test_modbusguard.py` and `test_research_quality.py` contain automated tests. `sample_umas_baseline.json` is a synthetic baseline example, **not** a trusted real PLC memory dump.
+**Keep all these files together in one folder.** There are no bundled attack captures or previous results to delete.
 
-## 2. Quick setup in VS Code or Terminal
+## 3. Open and prepare the project
 
-Open the extracted project folder in VS Code, select **Terminal > New Terminal**, then run:
+1. Extract the ZIP file.
+2. Open the extracted `ModbusGuard_Ready_to_Run` folder in VS Code or a terminal.
+3. Create a Python virtual environment and activate it:
 
-**macOS/Linux:**
-
+**macOS / Linux**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m unittest discover -v -p 'test*.py'
 ```
 
-**Windows PowerShell:**
-
+**Windows PowerShell**
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m unittest discover -v -p "test*.py"
 ```
 
-A successful test run reports `OK` (36 regression tests in this release). The code uses Python's standard library for classic PCAP input. To read other Scapy-supported capture formats, install Scapy:
+For a classic `.pcap` file, **no `pip install` is necessary**. Python's standard library is sufficient.
+
+### Verify installation
 
 ```bash
-python -m pip install scapy
-```
-
-If macOS says `python: command not found`, activate `.venv` first or try `python3`. If PowerShell prevents activation, choose VS Code's Python interpreter inside `.venv` and run it from Terminal; avoid changing global security settings unnecessarily.
-
-## 3. Analyze your first PCAP
-
-```bash
-python CS480_Project_Code.py --pcap sample_umas_capture.pcap --reader stdlib --outdir results_sample
-```
-
-Open `results_sample/summary.txt` in VS Code, or print it:
-
-**macOS/Linux:** `cat results_sample/summary.txt`  
-**Windows PowerShell:** `Get-Content results_sample/summary.txt`
-
-For a professor-provided capture copied into the current folder:
-
-```bash
-python CS480_Project_Code.py --pcap Password_attack_v2.pcap --reader stdlib --outdir results_password_v2
-```
-
-Use `--reader auto` for Scapy if available, otherwise classic PCAP fallback. The fallback rejects unsupported capture formats instead of silently pretending to decode them. The program only analyzes client-to-PLC TCP requests addressed to the configured Modbus port (usually 502); it does not verify whether the PLC executed them.
-
-Run multiple captures:
-
-```bash
-python run_batch.py --pcaps . --outdir results_all --reader stdlib
-```
-
-### Option: analyze pre-reassembled messages
-
-If another team member has already run the standalone `tcp_reassembler.py` and produced JSONL with valid complete Modbus ADUs:
-
-```bash
-python CS480_Project_Code.py --messages messages.jsonl --outdir results_from_messages
-```
-
-Input records need valid `adu_hex`, `source`, `destination`, `destination_port`, `timestamp`, and preferably `packet_numbers` / `packet_completed_at`. This input path does not recheck missing TCP segments from the original capture.
-
-## 4. What the results mean
-
-Read **`summary.txt` first**. More detailed information is in `alerts.json`.
-
-| Summary term | Meaning | What it **does not** mean |
-| --- | --- | --- |
-| Complete client requests | Complete ADUs reconstructed from observed client TCP bytes | Requests that reached or succeeded on a physical PLC |
-| Validated write requests | Supported FC06, FC16, or M221 UMAS 0x29 writes whose fields were consistent | All possible Schneider UMAS write/authorization operations |
-| Behavioral findings | Individual triggered structural/write-pattern rules (OVERLAP, PADDING, etc.) | Number of independent attacks |
-| Binary/memory findings | Differences between *observed* writes, bursts, or trusted-baseline differences if available | Proof of malicious executable code |
-| Context review items | High-frequency unsupported UMAS subcommands and isolated UMAS writes | Confirmed credential compromise |
-| Grouped overlap episodes | Consecutive overlapping writes grouped as an investigative activity | Distinct attack instances |
-| Range-extending write fragments | Bytes newly outside the **previous write's range** | Automatically reconstructed executable instructions |
-| Capture limitations | Unsupported IPv4 fragments etc. skipped by reader | A fully captured, lossless memory image |
-
-The **same write** can produce multiple findings, so raw findings must not be summed as independent attacks.
-
-### Key output files
-
-| Output | How to use it |
-| --- | --- |
-| `summary.txt` | Human-readable overview to show your professor. |
-| `alerts.json` | All findings and explicit limitations. Contains input file SHA-256. |
-| `behavior_events.jsonl` | Each raw triggered behavioral rule and associated packet-number evidence. |
-| `detector_summary.json` | Per-source/per-PLC rule totals, reconstructed event excerpts, overlap episodes. |
-| `write_history.json` | Every accepted write, target address, data, timestamp, packet numbers; overwrites. |
-| `memory_regions.json` | Sparse observed bytes grouped into contiguous addresses. **Not** full PLC memory. |
-| `observed_bin/` | Binary export of observed regions with source mapping and hashes. |
-| `binary_findings.json` | Memory overwrite/baseline/burst/trailing-byte forensic findings. |
-| `frontier_fragments.json` | Per-write new range-edge bytes for overlapping write sequences. |
-| `write_features.json` | Statistical feature values and hashes of each write (no ML output). |
-| `umas_command_summary.json` | Unsupported UMAS command counts and review-only high-rate bursts. |
-| `grouped_findings.json` | Related alerts grouped for reading; raw findings remain intact. |
-| `write_episodes.json` | Groups of nearby writes from the same writer/target/address-space. |
-| `parse_issues.json` | Unsupported/malformed decodes and why the decoder declined them. |
-| `tcp_open_streams.json` | TCP connections still incomplete at the end of capture. |
-| `report_manifest.json` | SHA-256 hashes and sizes of each generated report, source code hashes, for reproducibility and integrity checking. |
-| `simulated_hold_queue.json` | Sources that reached the alert threshold and need operator review; **does not pause or block** PLC traffic. |
-
-**Finding definitions:**
-
-- `OVERLAP`: two nearby, validated writes share part of the *same device/unit and address-space range*, including backward movement.
-- `BUFFWARP`: rapid, repeated, changed small writes near the same address.
-- `PADDING`: a sufficiently large write consists mainly of a repeated byte value. A repeated value alone does not prove it was attack padding.
-- `FRAG`: ADU assembled from multiple TCP segments. TCP segmentation is normal in many circumstances.
-- `TCP_OVERLAP`: two overlapping TCP transmissions supplied conflicting bytes. This can indicate ambiguity or evasion, but needs review.
-- `MALFORMED` / `MBAP_INVALID`: an inconsistent write or invalid frame header. Decoder does not invent missing bytes.
-- `UNPARSED_TRAILING_BYTES`: bytes following the declared UMAS write data, preserved separately rather than merged into PLC memory.
-- `TRUSTED_BASELINE_DIFFERENCE`: observed bytes disagree with a *separately verified* reference; the tool does not establish trust by itself.
-
-## 5. Example reference-capture results
-
-These are **structural outputs** on the originally supplied captures, using generic settings. They are not detection rates or proof of attack identity.
-
-| PCAP | Complete requests | Validated writes | Behavioral findings | Important explanation |
-| --- | ---: | ---: | ---: | --- |
-| `Password_attack.pcap` | 262 | 0 | 1 | Mostly unsupported UMAS subcommands; one TCP anomaly, not proof of password attack detection. |
-| `Password_attack_v2.pcap` | 3,763 | 1,880 | 1,879 | Each consecutive 32-byte write shifts backward one byte; one grouped overlap episode. |
-| `xor_attack1.pcap` | 3 | 1 | 0 | One 10-byte UMAS write is decoded; context review but no attack-specific rule verdict. |
-| `test.pcap` | 2,943 | 2,941 | 4,498 | Many findings require grouping and benign-traffic comparison. |
-
-For `Password_attack_v2.pcap`, inspect frames **44** and **48** in Wireshark. They write 32 bytes to `0x0700DFE0` and `0x0700DFDF`, overlapping in 31 bytes. The `frontier_fragments.json` file identifies the newly exposed one-byte address edge for each subsequent write; these bytes are **not** asserted to be malicious code.
-
-## 6. Optional: real baseline comparison
-
-```bash
-python CS480_Project_Code.py --pcap capture.pcap --baseline trusted_reference.json --outdir results_with_baseline
-```
-
-The baseline JSON must have a `regions` array with **matching** `device_id`, `address_space`, `start_address`, and `data_hex` fields. A supplied baseline that matches **zero** observed addresses is reported as `no_matching_addresses`: it does **not** establish detection success. A baseline must be obtained and authenticated independently from trusted PLC state.
-
-## 7. Confirm results and calculate evaluation metrics
-
-Run the test suite:
-
-```bash
-python -m unittest discover -v -p 'test*.py'
 python CS480_Project_Code.py --self-test
 ```
 
-If you have the exact original capture files in the parent directory:
+The built-in test uses synthetic writes and does **not** require a PCAP. It should print `PASS combined integration`. It does not replace validation with real benign and malicious capture sets.
+
+## 4. Analyze your own capture
+
+You may store your PCAP anywhere. In the terminal, run the command from the folder containing `CS480_Project_Code.py`.
+
+**If your file is in the project folder:**
+```bash
+python CS480_Project_Code.py --pcap my_capture.pcap --reader stdlib --outdir results
+```
+
+**If your file is somewhere else on your Mac:**
+```bash
+python CS480_Project_Code.py --pcap "/Users/yourname/Downloads/my_capture.pcap" --reader stdlib --outdir results
+```
+
+**Windows example:**
+```powershell
+python CS480_Project_Code.py --pcap "C:\Users\YourName\Downloads\my_capture.pcap" --reader stdlib --outdir results
+```
+
+Replace the example filename and path with the **actual file you want to inspect**.
+
+To use Scapy for a compatible different capture format, install it and select its reader:
 
 ```bash
-python acceptance_check.py --pcap-dir .. --out acceptance_results.json
+python -m pip install scapy
+python CS480_Project_Code.py --pcap my_capture.pcapng --reader scapy --outdir results
 ```
 
-This checks reproducibility of known write/reassembly patterns, **not** whether the capture contains a real-world attack.
+Scapy does not guarantee that every capture format, link type, or fragmented IP packet will be supported. Check capture limitations in the reports.
 
-For a formal confusion matrix, collect **independently labeled** benign and attack PCAPs, run them through `run_batch.py`, and create a CSV such as:
+### Optional: analyze already reconstructed messages
 
-```csv
-pcap,known_attack
-verified_attack_capture.pcap,attack
-verified_normal_capture.pcap,benign
-```
+If you already have complete, compatible Modbus ADUs in JSONL format:
 
 ```bash
-python evaluate_results.py --reports results_all --labels your_verified_labels.csv --out evaluation_summary.json
+python CS480_Project_Code.py --messages messages.jsonl --outdir results_messages
 ```
 
-These are *capture-level* statistics. A capture flagged for a different reason than its documented attack is not proof that the relevant technique was detected. Do not label a capture from its filename alone.
+This bypasses TCP reassembly and assumes the supplied records were prepared correctly.
 
-## 8. Troubleshooting
+### Optional: change the PLC configuration
 
-**`ModuleNotFoundError`**: keep **all** project Python files together; activate `.venv`; run from the extracted project root.
+You can edit `profiles.json` to define **verified** PLC profiles and detection settings. Do not add unverified protected memory regions or alias mappings just to increase alert counts.
 
-**`FileNotFoundError: profiles.json`**: your Terminal is not in the project folder, or `profiles.json` is missing. `cd` into the extracted project folder.
+## 5. Read your results
 
-**No decoded writes**: inspect `umas_command_summary.json` and `parse_issues.json`; non-0x29 proprietary UMAS operations are not automatically parsed as memory writes.
+After analysis, open the output folder chosen with `--outdir`.
 
-**Lots of findings**: open `grouped_findings.json` and `write_episodes.json`. A large count may reflect one repeated sequence and must not be described as hundreds of attacks.
+**Start with `results/summary.txt`.**
 
-**`pcapng` with `--reader stdlib` fails**: install Scapy and rerun with `--reader scapy` or convert the capture to classic PCAP using a trusted tool; do not rename the extension.
+**macOS/Linux:**
+```bash
+cat results/summary.txt
+```
 
-**IPv4-fragmented packets in capture**: current readers do not reassemble IPv4 datagrams. See `capture_limitations` and obtain an unfragmented capture or a separately verified IP reassembly layer. TCP segmentation *is* supported.
+**Windows PowerShell:**
+```powershell
+Get-Content results/summary.txt
+```
 
-## 9. Limitations and safety
+| Term in summary | What it means |
+| --- | --- |
+| **Complete Modbus client requests** | Requests successfully reconstructed from captured TCP bytes. It does not prove the PLC executed them. |
+| **Validated write requests** | Recognized and well-formed write commands. Unsupported proprietary UMAS commands are not silently treated as writes. |
+| **Behavioral rule findings** | Triggered rules such as overlapping writes, padding, suspicious bursts, or conflicting TCP overlaps. |
+| **Binary/memory findings** | Changes to observed memory bytes, repeated overwrites, or trusted-baseline differences when a baseline is supplied. |
+| **Context-only review items** | Activity worth reviewing, such as frequent unsupported UMAS commands or an isolated write. These are not attack verdicts. |
+| **Grouped finding/write/overlap episodes** | Related events grouped to make the report easier to interpret. One episode can contain many raw findings. |
+| **Unsupported UMAS messages** | Proprietary commands for which complete operation decoding has not been implemented. |
 
-- **Passive/offline:** reads captures, never sends PLC commands or enforces network blocking. Simulated hold in the standalone teammate detector is not a firewall.
-- No exhaustive parser for proprietary UMAS 0x24, 0x04, or other non-0x29 commands. The program preserves coverage gaps instead of guessing operations.
-- UMAS 0x29 structure is M221-specific and should be confirmed against the target model. Generic `profiles.json` does **not** make unverified RAP or sensitive-memory assumptions.
-- Memory contains only bytes observed in **requests**, not independently confirmed PLC execution and not necessarily the original PLC code.
-- This package does not include Shade's 42-feature classifier, training data, PLC-specific control-logic decompiler, AI model weights, or independently established ground-truth labels. It cannot claim Shade's published performance.
-- The built-in PCAP reader is limited to classic Ethernet IPv4/TCP PCAP; Scapy path has wider input support but was not independently verified for all captures in this release. IPv4-fragmented datagrams are explicitly excluded.
-- False-positive/false-negative rates require independently verified normal and attack captures. Automatic precision or accuracy claims without those inputs would be misleading.
-- The threshold creates a **simulated hold review queue**; the integrated analyzer intentionally continues offline analysis and never interrupts live traffic.
+**Important:** `1,000 findings` does **not** mean `1,000 separate attacks`. A single repeated-write sequence can trigger many rules. **Zero findings** does **not** prove traffic is safe.
 
-For implementation-to-research correspondence, testing boundaries, and citations, see **`SOURCE_AND_TEST_MAPPING.md`** and **`VERIFICATION_RESULTS.md`**.
+### Most useful output files
+
+| Result file | Purpose |
+| --- | --- |
+| `summary.txt` | Best first stop: readable counts and detected categories. |
+| `alerts.json` | Full findings and context for investigation. |
+| `grouped_findings.json` | Groups related findings to reduce duplicate-looking reports. |
+| `write_episodes.json` | Groups nearby writes into activity sequences. |
+| `detector_summary.json` | Behavioral detector totals and overlapping-write episodes. |
+| `behavior_events.jsonl` | Raw behavioral events, with available packet evidence. |
+| `write_history.json` | Decoded writes, memory addresses, data, and packet references. |
+| `memory_regions.json` | Sparse memory contents **observed in requests**, not a full PLC dump. |
+| `binary_findings.json` | Memory change, overwrite, burst, and baseline findings. |
+| `frontier_fragments.json` | New boundary bytes exposed by consecutive overlapping writes. |
+| `umas_command_summary.json` | Counts and review details for supported/unsupported UMAS commands. |
+| `parse_issues.json` | Malformed or unsupported messages that could not be decoded as expected. |
+| `tcp_open_streams.json` | TCP streams that remained incomplete at capture end. |
+| `write_features.json` | Statistical write-payload features and hashes, not ML results. |
+| `report_manifest.json` | Input and output checksums for reproducibility. |
+| `observed_bin/` | Optional exports of observed memory bytes with a mapping file. |
+| `simulated_hold_queue.json` | Offline operator-review suggestions; **does not block network traffic**. |
+
+### Example: overlapping writes
+
+If a capture contains repeated 32-byte writes where each successive starting address moves back one byte, the writes overlap by 31 bytes. The system's behavioral component should record an `OVERLAP` finding, and grouping can summarize many related findings as one activity episode. Investigate the pattern using packet numbers and memory addresses; do not call every finding an independent attack.
+
+## 6. Troubleshooting
+
+- **`python: command not found`**: activate the virtual environment, or try `python3` on macOS/Linux.
+- **`ModuleNotFoundError`**: make sure all eight `.py` files are in the same directory, then run from that directory.
+- **`profiles.json` not found**: open a terminal in the extracted project folder; do not run from another working directory.
+- **`No such file or directory` for your PCAP**: check its name/path or use an absolute path in quotes.
+- **PCAPNG rejected with `--reader stdlib`**: install Scapy and choose `--reader scapy`. Renaming a `.pcapng` extension does not convert its format.
+- **No writes decoded**: check `umas_command_summary.json` and `parse_issues.json`; the capture may use different or unsupported operations.
+- **No findings**: this is not evidence that the capture is benign; verify traffic, scope, address/port profile, and known attack behaviors.
+
+## 7. Project limits
+
+ModbusGuard is a **passive forensic IDS**, not live blocking and not a trained AI classifier. It only recognizes supported Modbus/TCP functions and selected Schneider M221 UMAS `0x29` memory writes. Other proprietary UMAS commands need additional protocol research and validation. The built-in reader handles classic Ethernet IPv4/TCP PCAP and does **not** reassemble fragmented IPv4 datagrams. No detection-rate, accuracy, or false-positive-rate claims can be made without independently verified benign and attack datasets.
+
+If using it in a class or lab, follow authorization rules and treat all findings as **investigative evidence rather than confirmed attacks**.
+
