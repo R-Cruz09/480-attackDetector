@@ -1,0 +1,17 @@
+{
+  "default_profile": "generic-m221-observer",
+  "profiles": {
+    "generic-m221-observer": {
+      "description": "Conservative profile; no unverified RAP aliasing or protected memory addresses",
+      "address_width": 32,
+      "alias": {"bits": [], "protocols": ["UMAS"]},
+      "flag_alias_writes": false,
+      "regions": []
+    }
+  },
+  "settings": {
+    "anomaly_threshold": 5,
+    "anomaly_window_seconds": 60,
+    "overlap_episode_gap_seconds": 2
+  }
+}
