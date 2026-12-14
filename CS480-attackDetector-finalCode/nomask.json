@@ -1,0 +1,54 @@
+{
+  "default_profile": "schneider-m221",
+  "settings": {
+    "modbus_port": 502,
+    "anomaly_threshold": 5,
+    "anomaly_window_seconds": 60.0,
+    "overlap_episode_gap_seconds": 2.0
+  },
+  "profiles": {
+    "schneider-m221": {
+      "description": "Schneider M221 over UMAS; RAP alias bits NOT configured (masking OFF)",
+      "address_width": 32,
+      "alias": {
+        "bits": [],
+        "protocols": [
+          "UMAS"
+        ]
+      },
+      "flag_alias_writes": true,
+      "regions": [
+        {
+          "name": "password reset block",
+          "kind": "password_reset",
+          "start": "0x0701f000",
+          "end": "0x0701f0ff",
+          "protocols": [
+            "UMAS"
+          ]
+        },
+        {
+          "name": "firmware config",
+          "kind": "protected",
+          "start": "0x07020000",
+          "end": "0x070200ff",
+          "protocols": [
+            "UMAS"
+          ]
+        }
+      ]
+    },
+    "openplc": {
+      "description": "OpenPLC runtime, plain Modbus/TCP, no address aliasing",
+      "address_width": 16,
+      "alias": {},
+      "flag_alias_writes": false,
+      "regions": []
+    }
+  },
+  "targets": {
+    "192.168.1.10": "schneider-m221",
+    "192.168.1.30": "openplc",
+    "_comment": "keys starting with _ are ignored; map each PLC IP to a profile"
+  }
+}
